@@ -114,8 +114,32 @@
       const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: password.value });
       authMsg.textContent = error ? error.message : "";
       loadSubs();
+     loginBtn.onclick = async () => {
+      authMsg.textContent = "";
+      loginBtn.disabled = true;
+      loginBtn.textContent = "جاري الدخول...";
+      try {
+        const { error } = await sb.auth.signInWithPassword({
+          email: email.value.trim(),
+          password: password.value
+        });
+        if (error) {
+          authMsg.textContent = error.message;
+          return;
+        }
+        await loadSubs();
+      } catch (err) {
+        authMsg.textContent = err?.message || "حدث خطأ غير متوقع أثناء تسجيل الدخول.";
+      } finally {
+        loginBtn.disabled = false;
+        loginBtn.textContent = "تسجيل الدخول";
+      }
     };
-    logoutBtn.onclick = async () => { await sb.auth.signOut(); loadSubs(); };
+
+    logoutBtn.onclick = async () => {
+      await sb.auth.signOut();
+      await loadSubs();
+    };
 
     subForm.onsubmit = async e => {
       e.preventDefault();
@@ -136,10 +160,10 @@
       subMsg.textContent = "تم تحديث الاشتراك بنجاح.";
       e.target.reset();
       cDays.value = "30";
-      loadSubs();
+      await loadSubs();
     };
 
-    sb.auth.onAuthStateChange(loadSubs);
+    sb.auth.onAuthStateChange(() => { loadSubs(); });
     loadSubs();
   </script>
 </body>
