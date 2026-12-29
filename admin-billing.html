@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bekoo Admin - إدارة الاشتراكات</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #f4f6fb; --card: #fff; --primary: #0f172a; --accent: #1d4ed8;
+      --border: #e2e8f0; --text: #0f172a; --muted: #64748b; --ok: #16a34a; --err: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header { background: var(--primary); color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
+    .brand { font-size: 1.2rem; font-weight: 800; }
+    .wrap { max-width: 1000px; margin: 18px auto; padding: 0 16px 40px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 10px; }
+    input, select, button { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); font-family: inherit; }
+    button { background: var(--accent); color: #fff; border: 0; font-weight: 700; cursor: pointer; }
+    button.sec { background: #e2e8f0; color: var(--text); width: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: right; }
+    .ok { color: var(--ok); font-weight: 700; }
+    .err { color: var(--err); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">لوحة تحكم الأدمن - Bekoo</div>
+    <button id="logoutBtn" class="sec" style="display:none;">خروج</button>
+  </header>
+
+  <main class="wrap">
+    <section class="card" id="authCard">
+      <h3 style="margin-top:0;">دخول الأدمن</h3>
+      <div class="row">
+        <input id="email" type="email" placeholder="البريد الإلكتروني للأدمن">
+        <input id="password" type="password" placeholder="كلمة المرور">
+      </div>
+      <button id="loginBtn" type="button">تسجيل الدخول</button>
+      <p id="authMsg" class="err"></p>
+    </section>
+
+    <div id="adminArea" style="display:none;">
+      <form class="card" id="subForm">
+        <h3 style="margin-top:0;">تفعيل أو تعديل اشتراك عميل</h3>
+        <div class="row">
+          <input id="cEmail" type="email" placeholder="إيميل العميل المسجل" required>
+          <input id="cName" placeholder="اسم العميل / المحل" required>
+          <input id="cDays" type="number" min="0" value="30" placeholder="عدد الأيام" required>
+          <input id="cPrice" type="number" step="0.01" min="0" value="0" placeholder="سعر الاشتراك" required>
+          <select id="cStatus">
+            <option value="active">مفعّل (active)</option>
+            <option value="past_due">متأخر (past_due)</option>
+            <option value="suspended">موقوف (suspended)</option>
+          </select>
+        </div>
+        <button type="submit">حفظ / تجديد الاشتراك</button>
+        <p id="subMsg" style="margin-bottom:0;"></p>
+      </form>
+
+      <div class="card" style="overflow-x:auto;">
+        <h3 style="margin-top:0;">قائمة الاشتراكات</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>العميل</th>
+              <th>الخطة</th>
+              <th>السعر</th>
+              <th>الحالة</th>
+              <th>تاريخ الانتهاء</th>
+            </tr>
+          </thead>
+          <tbody id="subRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const SUPABASE_URL = "https://pbcdwqhqhtkpsecnvway.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_kD58Vq5JbxLLzhrPP_AnJg_642jJDHi";
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+
+    async function loadSubs() {
+      const { data: { session } } = await sb.auth.getSession();
+      const user = session?.user || null;
+      authCard.style.display = user ? "none" : "block";
+      adminArea.style.display = user ? "block" : "none";
+      logoutBtn.style.display = user ? "inline-block" : "none";
+      if (!user) return;
+
+      const { data, error } = await sb.from("subscriptions").select("*").order("updated_at", { ascending: false });
+      if (error) {
+        subRows.innerHTML = `<tr><td colspan="5" class="err">${esc(error.message)}</td></tr>`;
+        return;
+      }
+      subRows.innerHTML = (data || []).map(s => `
+        <tr>
+          <td>${esc(s.client_name)}</td>
+          <td>${esc(s.plan_name)}</td>
+          <td>${Number(s.monthly_price).toFixed(2)}</td>
+          <td class="${s.status === "active" ? "ok" : "err"}">${esc(s.status)}</td>
+          <td>${new Date(s.expires_at).toLocaleDateString("ar-EG")}</td>
+        </tr>
+      `).join("") || '<tr><td colspan="5">لا توجد اشتراكات بعد</td></tr>';
+    }
+
+    loginBtn.onclick = async () => {
+      const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: password.value });
+      authMsg.textContent = error ? error.message : "";
+      loadSubs();
+    };
+    logoutBtn.onclick = async () => { await sb.auth.signOut(); loadSubs(); };
+
+    subForm.onsubmit = async e => {
+      e.preventDefault();
+      subMsg.textContent = "";
+      const { error } = await sb.rpc("admin_set_subscription", {
+        p_email: cEmail.value.trim(),
+        p_client_name: cName.value.trim(),
+        p_days: Number(cDays.value),
+        p_monthly_price: Number(cPrice.value),
+        p_status: cStatus.value
+      });
+      if (error) {
+        subMsg.className = "err";
+        subMsg.textContent = error.message;
+        return;
+      }
+      subMsg.className = "ok";
+      subMsg.textContent = "تم تحديث الاشتراك بنجاح.";
+      e.target.reset();
+      cDays.value = "30";
+      loadSubs();
+    };
+
+    sb.auth.onAuthStateChange(loadSubs);
+    loadSubs();
+  </script>
+</body>
+</html>
