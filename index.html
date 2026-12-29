@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bekoo - إدارة المخازن والمبيعات</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #f4f6fb; --card: #fff; --primary: #1d4ed8; --border: #e2e8f0;
+      --text: #0f172a; --muted: #64748b; --ok: #16a34a; --err: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
+    .brand { font-size: 1.35rem; font-weight: 800; color: var(--primary); }
+    .wrap { max-width: 1120px; margin: 18px auto; padding: 0 16px 40px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .tab { background: var(--card); color: var(--text); border: 1px solid var(--border); padding: 8px 14px; border-radius: 10px; cursor: pointer; font-weight: 600; }
+    .tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 10px; }
+    input, select, button { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); font-family: inherit; }
+    button { background: var(--primary); color: #fff; border: 0; font-weight: 700; cursor: pointer; }
+    button.sec { background: #e2e8f0; color: var(--text); width: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: right; }
+    .ok { color: var(--ok); font-weight: 700; }
+    .err { color: var(--err); font-weight: 700; }
+    .section { display: none; }
+    .section.active { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">تطبيق Bekoo</div>
+    <div id="sessionBar" style="display:flex;gap:8px;align-items:center;">
+      <span id="userEmail" style="font-size:0.85rem;color:var(--muted);"></span>
+      <button id="logoutBtn" class="sec" style="display:none;">خروج</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card" id="authCard">
+      <h3 style="margin-top:0;">تسجيل دخول العملاء</h3>
+      <div class="row">
+        <input id="email" type="email" placeholder="البريد الإلكتروني">
+        <input id="password" type="password" placeholder="كلمة المرور">
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button id="loginBtn" type="button">دخول</button>
+        <button id="signupBtn" type="button" class="sec">إنشاء حساب</button>
+      </div>
+      <p id="authMsg" class="err"></p>
+    </section>
+
+    <div id="appArea" style="display:none;">
+      <div class="tabs">
+        <button class="tab active" data-t="dash">لوحة التحكم</button>
+        <button class="tab" data-t="inv">الأصناف والمخزون</button>
+        <button class="tab" data-t="pos">فواتير البيع</button>
+        <button class="tab" data-t="parties">العملاء والموردين</button>
+        <button class="tab" data-t="cash">الخزينة والحركة</button>
+      </div>
+
+      <section id="dash" class="section active">
+        <div class="stats" id="stats"></div>
+        <div class="card" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="sec" id="expProd">تصدير الأصناف CSV</button>
+          <button class="sec" id="expSales">تصدير المبيعات CSV</button>
+        </div>
+      </section>
+
+      <section id="inv" class="section">
+        <form class="card" id="prodForm">
+          <h3 style="margin-top:0;">إضافة صنف</h3>
+          <div class="row">
+            <input id="pBarcode" placeholder="باركود (اختياري)">
+            <input id="pName" placeholder="اسم الصنف" required>
+            <input id="pCat" placeholder="الفئة" value="عام">
+            <input id="pUnit" placeholder="الوحدة" value="قطعة">
+            <input id="pCost" type="number" step="0.01" min="0" placeholder="متوسط التكلفة" required>
+            <input id="pPrice" type="number" step="0.01" min="0" placeholder="سعر البيع" required>
+            <input id="pStock" type="number" min="0" value="1" placeholder="رصيد افتتاحي" required>
+          </div>
+          <button type="submit">حفظ الصنف</button>
+        </form>
+        <div class="card" style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>الباركود</th><th>الصنف</th><th>الفئة</th><th>التكلفة</th><th>البيع</th><th>المخزون</th></tr></thead>
+            <tbody id="prodRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="pos" class="section">
+        <form class="card" id="saleForm">
+          <h3 style="margin-top:0;">إصدار فاتورة بيع</h3>
+          <div class="row">
+            <select id="sProd" required></select>
+            <input id="sQty" type="number" min="1" value="1" required>
+            <input id="sCust" value="عميل نقدي" placeholder="اسم العميل">
+            <select id="sPay">
+              <option value="نقدي">نقدي</option>
+              <option value="بطاقة">بطاقة</option>
+              <option value="آجل">آجل</option>
+            </select>
+          </div>
+          <button type="submit">إتمام الفاتورة</button>
+        </form>
+        <div class="card" style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>#</th><th>الصنف</th><th>العميل</th><th>الدفع</th><th>الكمية</th><th>الإجمالي</th><th>الربح</th></tr></thead>
+            <tbody id="saleRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="parties" class="section">
+        <form class="card" id="partyForm">
+          <h3 style="margin-top:0;">إضافة عميل أو مورد</h3>
+          <div class="row">
+            <input id="cName" placeholder="الاسم" required>
+            <select id="cType"><option value="عميل">عميل</option><option value="مورد">مورد</option></select>
+            <input id="cPhone" placeholder="الهاتف">
+            <input id="cBal" type="number" step="0.01" value="0" placeholder="الرصيد">
+          </div>
+          <button type="submit">حفظ الحساب</button>
+        </form>
+        <div class="card" style="overflow-x:auto;">
+          <table><thead><tr><th>الاسم</th><th>النوع</th><th>الهاتف</th><th>الرصيد</th></tr></thead><tbody id="partyRows"></tbody></table>
+        </div>
+      </section>
+
+      <section id="cash" class="section">
+        <form class="card" id="cashForm">
+          <h3 style="margin-top:0;">حركة خزينة</h3>
+          <div class="row">
+            <select id="kType"><option value="مصروف">مصروف</option><option value="إيراد">إيراد</option></select>
+            <input id="kTitle" placeholder="البيان" required>
+            <input id="kAmt" type="number" step="0.01" min="0.01" placeholder="المبلغ" required>
+          </div>
+          <button type="submit">تسجيل الحركة</button>
+        </form>
+        <div class="card" style="overflow-x:auto;">
+          <table><thead><tr><th>النوع</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody id="cashRows"></tbody></table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const SUPABASE_URL = "https://pbcdwqhqhtkpsecnvway.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_kD58Vq5JbxLLzhrPP_AnJg_642jJDHi";
+    const authMsg = document.getElementById("authMsg");
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+
+    window.addEventListener("error", e => {
+      authMsg.textContent = "خطأ في الصفحة: " + (e.message || "تعذر التحميل");
+    });
+
+    if (!window.supabase || !window.supabase.createClient) {
+      authMsg.textContent = "تعذر تحميل مكتبة Supabase. تحقق من الاتصال بالإنترنت.";
+    } else {
+      const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      let user = null, products = [], sales = [], contacts = [], cash = [], loading = false;
+
+      async function loadAll() {
+        if (loading) return;
+        loading = true;
+        try {
+          const { data: { session }, error: sErr } = await sb.auth.getSession();
+          if (sErr) throw sErr;
+          user = session?.user || null;
+          document.getElementById("authCard").style.display = user ? "none" : "block";
+          document.getElementById("appArea").style.display = user ? "block" : "none";
+          document.getElementById("logoutBtn").style.display = user ? "inline-block" : "none";
+          document.getElementById("userEmail").textContent = user ? user.email : "";
+          if (!user) return;
+
+          const [pRes, sRes, cRes, kRes] = await Promise.all([
+            sb.from("products").select("*").order("id", { ascending: false }),
+            sb.from("sales").select("*").order("id", { ascending: false }),
+            sb.from("contacts").select("*").order("id", { ascending: false }),
+            sb.from("cash_movements").select("*").order("id", { ascending: false })
+          ]);
+          const firstErr = [pRes.error, sRes.error, cRes.error, kRes.error].find(Boolean);
+          if (firstErr) authMsg.textContent = "تنبيه بيانات: " + firstErr.message;
+
+          products = pRes.data || [];
+          sales = sRes.data || [];
+          contacts = cRes.data || [];
+          cash = kRes.data || [];
+          renderAll();
+        } catch (err) {
+          document.getElementById("authCard").style.display = "block";
+          authMsg.textContent = "تعذر تحميل الجلسة: " + (err?.message || err);
+        } finally {
+          loading = false;
+        }
+      }
+
+      function renderAll() {
+        const invVal = products.reduce((s, p) => s + Number(p.avg_cost || 0) * Number(p.stock || 0), 0);
+        const totalSales = sales.reduce((s, x) => s + Number(x.total || 0), 0);
+        const profit = sales.reduce((s, x) => s + Number(x.profit || 0), 0);
+        const exp = cash.filter(c => c.movement_type === "مصروف").reduce((s, c) => s + Number(c.amount || 0), 0);
+        const inc = cash.filter(c => c.movement_type === "إيراد").reduce((s, c) => s + Number(c.amount || 0), 0);
+        const cashSales = sales.filter(x => x.payment_method === "نقدي").reduce((s, x) => s + Number(x.total || 0), 0);
+        const treasury = cashSales + inc - exp;
+
+        document.getElementById("stats").innerHTML = `
+          <div class="stat"><div>الأصناف</div><b>${products.length}</b></div>
+          <div class="stat"><div>قيمة المخزون</div><b>${invVal.toFixed(2)}</b></div>
+          <div class="stat"><div>إجمالي المبيعات</div><b class="ok">${totalSales.toFixed(2)}</b></div>
+          <div class="stat"><div>الأرباح</div><b class="ok">${profit.toFixed(2)}</b></div>
+          <div class="stat"><div>الخزينة</div><b class="${treasury >= 0 ? "ok" : "err"}">${treasury.toFixed(2)}</b></div>
+        `;
+
+        document.getElementById("prodRows").innerHTML = products.map(p => `
+          <tr><td>${esc(p.barcode)}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td>${Number(p.avg_cost || 0).toFixed(2)}</td><td>${Number(p.price || 0).toFixed(2)}</td><td>${p.stock ?? 0} (${esc(p.unit)})</td></tr>
+        `).join("") || '<tr><td colspan="6">لا توجد أصناف</td></tr>';
+
+        document.getElementById("sProd").innerHTML = products.length
+          ? products.map(p => `<option value="${p.id}">${esc(p.name)} — متاح ${p.stock ?? 0} — ${Number(p.price || 0).toFixed(2)}</option>`).join("")
+          : '<option value="">أضف صنفاً أولاً</option>';
+
+        document.getElementById("saleRows").innerHTML = sales.map(s => `
+          <tr><td>${s.id}</td><td>${esc(s.product_name)}</td><td>${esc(s.customer_name)}</td><td>${esc(s.payment_method)}</td><td>${s.qty}</td><td>${Number(s.total || 0).toFixed(2)}</td><td class="ok">${Number(s.profit || 0).toFixed(2)}</td></tr>
+        `).join("") || '<tr><td colspan="7">لا توجد فواتير</td></tr>';
+
+        document.getElementById("partyRows").innerHTML = contacts.map(c => `
+          <tr><td>${esc(c.name)}</td><td>${esc(c.contact_type)}</td><td>${esc(c.phone)}</td><td>${Number(c.balance || 0).toFixed(2)}</td></tr>
+        `).join("") || '<tr><td colspan="4">لا توجد حسابات</td></tr>';
+
+        document.getElementById("cashRows").innerHTML = cash.map(k => `
+          <tr><td class="${k.movement_type === "إيراد" ? "ok" : "err"}">${esc(k.movement_type)}</td><td>${esc(k.title)}</td><td>${Number(k.amount || 0).toFixed(2)}</td></tr>
+        `).join("") || '<tr><td colspan="3">لا توجد حركات</td></tr>';
+      }
+
+      document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+        document.querySelectorAll(".tab,.section").forEach(el => el.classList.remove("active"));
+        b.classList.add("active");
+        document.getElementById(b.dataset.t).classList.add("active");
+      });
+
+      document.getElementById("loginBtn").onclick = async () => {
+        const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: password.value });
+        authMsg.textContent = error ? error.message : "";
+        if (!error) loadAll();
+      };
+      document.getElementById("signupBtn").onclick = async () => {
+        const { error } = await sb.auth.signUp({ email: email.value.trim(), password: password.value });
+        authMsg.textContent = error ? error.message : "تم إنشاء الحساب.";
+      };
+      document.getElementById("logoutBtn").onclick = async () => { await sb.auth.signOut(); loadAll(); };
+
+      prodForm.onsubmit = async e => {
+        e.preventDefault();
+        if (!user) return;
+        const stock = Number(pStock.value) || 0;
+        const cost = Number(pCost.value) || 0;
+        const { data, error } = await sb.from("products").insert({
+          user_id: user.id, barcode: pBarcode.value.trim(), name: pName.value.trim(),
+          category: pCat.value.trim() || "عام", unit: pUnit.value.trim() || "قطعة",
+          avg_cost: cost, price: Number(pPrice.value) || 0, stock
+        }).select().single();
+        if (error) return alert(error.message);
+        if (stock > 0) {
+          await sb.from("stock_movements").insert({
+            user_id: user.id, product_id: data.id, movement_type: "افتتاحي", qty_change: stock, unit_cost: cost, note: "رصيد افتتاحي"
+          });
+        }
+        e.target.reset(); pCat.value = "عام"; pUnit.value = "قطعة"; pStock.value = "1";
+        loadAll();
+      };
+
+      saleForm.onsubmit = async e => {
+        e.preventDefault();
+        const { error } = await sb.rpc("checkout_sale", {
+          p_product_id: Number(sProd.value),
+          p_qty: Number(sQty.value),
+          p_customer_name: sCust.value.trim() || "عميل نقدي",
+          p_payment_method: sPay.value
+        });
+        if (error) return alert(error.message);
+        e.target.reset(); sQty.value = "1"; sCust.value = "عميل نقدي";
+        loadAll();
+      };
+
+      partyForm.onsubmit = async e => {
+        e.preventDefault();
+        if (!user) return;
+        const { error } = await sb.from("contacts").insert({
+          user_id: user.id, name: cName.value.trim(), contact_type: cType.value,
+          phone: cPhone.value.trim(), balance: Number(cBal.value) || 0
+        });
+        if (error) return alert(error.message);
+        e.target.reset(); loadAll();
+      };
+
+      cashForm.onsubmit = async e => {
+        e.preventDefault();
+        if (!user) return;
+        const { error } = await sb.from("cash_movements").insert({
+          user_id: user.id, movement_type: kType.value, title: kTitle.value.trim(), amount: Number(kAmt.value) || 0
+        });
+        if (error) return alert(error.message);
+        e.target.reset(); loadAll();
+      };
+
+      const dl = (name, rows) => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(",")).join("\n")], { type: "text/csv;charset=utf-8;" }));
+        a.download = name; a.click();
+      };
+      expProd.onclick = () => dl("bekoo-products.csv", [["الباركود","الاسم","الفئة","التكلفة","البيع","المخزون"], ...products.map(p => [p.barcode,p.name,p.category,p.avg_cost,p.price,p.stock])]);
+      expSales.onclick = () => dl("bekoo-sales.csv", [["رقم","الصنف","العميل","الدفع","الكمية","الإجمالي","الربح"], ...sales.map(s => [s.id,s.product_name,s.customer_name,s.payment_method,s.qty,s.total,s.profit])]);
+
+      sb.auth.onAuthStateChange((event) => {
+        if (event === "SIGNED_IN" || event === "SIGNED_OUT") loadAll();
+      });
+      loadAll();
+    }
+  </script>
+</body>
+</html>
